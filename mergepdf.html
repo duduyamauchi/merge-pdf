@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Merge PDFs • Split View • Fixed Click</title>
+
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0f0f17;
+      --card: #1a1b2e;
+      --text: #e2e8f0;
+      --text-dim: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --danger: #ef4444;
+      --border: #334155;
+      --selected: #2a3b5c;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: linear-gradient(135deg, #1e293b, #111827);
+      padding: 1.2rem 2rem;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 2rem;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      color: var(--text-dim);
+      font-size: 0.95rem;
+      margin-top: 0.3rem;
+    }
+
+    .main-split {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    .left-panel {
+      width: 38%;
+      min-width: 340px;
+      max-width: 480px;
+      background: var(--card);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .right-panel {
+      flex: 1;
+      background: #0d1117;
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      justify-content: stretch;
+      overflow: hidden;
+      padding: 0;
+    }
+
+    .page-sidebar {
+      width: 140px;
+      background: #161b22;
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 1rem 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      flex-shrink: 0;
+    }
+
+    .sidebar-thumb-wrapper {
+      position: relative;
+      margin: 0 1rem;
+      cursor: pointer;
+      border: 2px solid transparent;
+      border-radius: 6px;
+      overflow: hidden;
+      transition: border-color 0.2s;
+      background: rgba(0, 0, 0, 0.3);
+      min-height: 60px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .sidebar-thumb-wrapper.active {
+      border-color: var(--accent);
+    }
+    
+    .sidebar-thumb-wrapper.excluded-thumb::after {
+      content: "✕";
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(239, 68, 68, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      color: white;
+      pointer-events: none;
+    }
+
+    .sidebar-thumb-wrapper img {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: white;
+    }
+    
+    .sidebar-page-number {
+      position: absolute;
+      bottom: 0;
+      width: 100%;
+      text-align: center;
+      font-size: 0.75rem;
+      background: rgba(0,0,0,0.6);
+      color: white;
+      padding: 2px 0;
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--accent);
+      border-radius: 12px;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin: 1.5rem;
+      flex-shrink: 0;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      background: rgba(59, 130, 246, 0.08);
+      border-color: var(--accent-hover);
+    }
+
+    .file-list-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 1rem 1rem;
+    }
+
+    .file-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .file-item {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem;
+      margin-bottom: 0.8rem;
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+      transition: all 0.15s;
+      cursor: pointer;
+    }
+
+    .file-item:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .file-item.selected {
+      background: var(--selected);
+      border-color: var(--accent);
+    }
+
+    .mini-thumb {
+      width: 54px;
+      height: 72px;
+      background: #0004;
+      border-radius: 4px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .mini-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .item-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .item-name {
+      font-weight: 500;
+      font-size: 1.02rem;
+      margin-bottom: 0.2rem;
+      word-break: break-word;
+    }
+
+    .item-meta {
+      color: var(--text-dim);
+      font-size: 0.86rem;
+    }
+
+    .footer-controls {
+      padding: 1.2rem 1.5rem;
+      border-top: 1px solid var(--border);
+      background: var(--card);
+      display: flex;
+      gap: 1rem;
+      justify-content: center;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 0.9rem 2rem;
+      font-size: 1.05rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      transform: translateY(-1px);
+    }
+
+    button.clear {
+      background: var(--danger);
+    }
+
+    button.clear:hover:not(:disabled) {
+      background: #dc2626;
+    }
+
+    .large-preview-container {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: center;
+      padding: 1.5rem;
+      box-sizing: border-box;
+    }
+
+    .large-thumb-wrapper {
+      max-width: 100%;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 12px;
+      padding: 1rem;
+      box-sizing: border-box;
+      position: relative;
+    }
+
+    .large-thumb-wrapper.excluded-page::after {
+      content: "EXCLUDED";
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(239, 68, 68, 0.4);
+      color: white;
+      font-size: 3rem;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      backdrop-filter: grayscale(100%) contrast(1.2);
+      z-index: 10;
+    }
+
+    .large-thumb {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      border-radius: 8px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7);
+    }
+
+    .page-nav-large {
+      margin-top: 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1.8rem;
+      font-size: 1.1rem;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .page-nav-large button {
+      min-width: 60px;
+      height: 48px;
+      padding: 0 16px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border: none;
+      color: var(--text);
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+
+    .page-nav-large button:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .page-nav-large button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    #status {
+      text-align: center;
+      padding: 0.8rem;
+      color: var(--text-dim);
+      font-size: 1rem;
+      background: rgba(0, 0, 0, 0.2);
+      flex-shrink: 0;
+    }
+
+    @media (max-width:900px) {
+      .main-split {
+        flex-direction: column;
+      }
+
+      .left-panel {
+        width: 100%;
+        max-width: none;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+      }
+    }
+
+    .spinner {
+      width: 50px;
+      height: 50px;
+      border: 5px solid rgba(255, 255, 255, 0.3);
+      border-radius: 50%;
+      border-top-color: var(--accent);
+      animation: spin 1s ease-in-out infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+
+<body>
+
+  <header>
+    <h1>Merge PDFs</h1>
+    <div class="subtitle">Left: files & controls • Right: large preview</div>
+  </header>
+
+  <div class="main-split">
+    <div class="left-panel">
+      <div id="dropZone" class="drop-zone">
+        <p style="font-size:2.4rem; margin:0 0 0.8rem;">📄</p>
+        <p><strong>Drop PDFs here</strong> or click this area to select files</p>
+        <p style="font-size:0.9rem; margin-top:0.5rem;">Drag to reorder • Click any file to preview on the right</p>
+      </div>
+
+      <div class="file-list-container">
+        <ul id="fileList" class="file-list"></ul>
+      </div>
+
+      <div class="footer-controls">
+        <button class="primary" id="mergeBtn" disabled>Merge & Download</button>
+        <button class="primary clear" id="clearBtn" disabled>Clear All</button>
+      </div>
+
+      <div id="status">No files added yet</div>
+    </div>
+
+    <div class="right-panel">
+      <div id="pageSidebar" class="page-sidebar" style="display:none;"></div>
+      <div class="large-preview-container" id="largePreviewContainer">
+        <p style="color:var(--text-dim); font-size:1.4rem; text-align:center; margin:4rem 1rem;">
+          Select a PDF from the left<br>to see a large preview here
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div id="loadingOverlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:9999; flex-direction:column; align-items:center; justify-content:center; color:white; font-size:1.5rem;">
+    <div style="margin-bottom: 1rem;" class="spinner"></div>
+    <div id="loadingText">Processing PDFs...</div>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const dropZone = document.getElementById('dropZone');
+    const fileListEl = document.getElementById('fileList');
+    const statusEl = document.getElementById('status');
+    const mergeBtn = document.getElementById('mergeBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const previewContainer = document.getElementById('largePreviewContainer');
+
+    let files = [];
+    let selectedIndex = -1;
+    let isMerging = false;
+    let sortable = null;
+    let sidebarSortable = null;
+    const pageSidebarEl = document.getElementById('pageSidebar');
+
+    let miniatureQueue = [];
+    let miniatureWorkerActive = false;
+
+    async function processMiniatureQueue() {
+      if (miniatureWorkerActive) return;
+      miniatureWorkerActive = true;
+      while (miniatureQueue.length > 0) {
+        const task = miniatureQueue.shift();
+        if (!task.f.pdfDoc) continue;
+        if (!task.f.miniatures) task.f.miniatures = {};
+        if (task.f.miniatures[task.origPage]) {
+           if (task.imgEl) task.imgEl.src = task.f.miniatures[task.origPage];
+           continue;
+        }
+        try {
+          const page = await task.f.pdfDoc.getPage(task.origPage);
+          const viewport = page.getViewport({scale: 0.3});
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({canvasContext: ctx, viewport}).promise;
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+          task.f.miniatures[task.origPage] = dataUrl;
+          canvas.width = 0; canvas.height = 0;
+          if (task.imgEl) task.imgEl.src = dataUrl;
+        } catch(e) {}
+        await new Promise(r => setTimeout(r, 10)); // tiny yield
+      }
+      miniatureWorkerActive = false;
+    }
+
+
+
+    // ─── SUPER RELIABLE CLICK TO ADD ─────────────────────────────────
+    function triggerFilePicker() {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = true;
+      input.accept = '.pdf,application/pdf';
+      input.onchange = e => {
+        if (e.target.files.length) addFiles(e.target.files);
+        input.remove();
+      };
+      input.click();
+    }
+
+    dropZone.addEventListener('click', e => {
+      if (e.target.closest('button') || e.target.closest('.file-item')) return;
+      e.stopImmediatePropagation();
+      triggerFilePicker();
+    });
+
+
+
+    // Drag & drop on drop zone
+    ['dragover', 'dragenter'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('dragover'); }));
+    ['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove('dragover'); }));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault(); 
+      dropZone.classList.remove('dragover');
+      if(e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+    });
+
+    // ─── REST OF THE APP ─────
+    async function addFiles(fileList) {
+      const overlay = document.getElementById('loadingOverlay');
+      const text = document.getElementById('loadingText');
+      overlay.style.display = 'flex';
+      
+      const validFiles = Array.from(fileList).filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+
+      let processed = 0;
+      const parsedItems = new Array(validFiles.length);
+
+      const processFile = async (file) => {
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const loadingTask = pdfjsLib.getDocument({data: new Uint8Array(arrayBuffer)});
+          const pdfDoc = await loadingTask.promise;
+          const numPages = pdfDoc.numPages;
+
+          const page = await pdfDoc.getPage(1);
+          
+          // Render Mini Thumb
+          const viewportMini = page.getViewport({scale: 1.0});
+          const canvasMini = document.createElement('canvas');
+          const ctxMini = canvasMini.getContext('2d');
+          const scaleMini = 150 / viewportMini.height;
+          const scaledViewportMini = page.getViewport({scale: scaleMini});
+          canvasMini.height = scaledViewportMini.height;
+          canvasMini.width = scaledViewportMini.width;
+          
+          // Fill background with white to prevent black thumbnails on JPEG conversion
+          ctxMini.fillStyle = '#ffffff';
+          ctxMini.fillRect(0, 0, canvasMini.width, canvasMini.height);
+          await page.render({canvasContext: ctxMini, viewport: scaledViewportMini}).promise;
+          const thumbSrc = canvasMini.toDataURL('image/jpeg', 0.8);
+
+          // Render Large Preview (pre-cache for page 1)
+          const viewportLarge = page.getViewport({scale: 2.0});
+          const canvasLarge = document.createElement('canvas');
+          const ctxLarge = canvasLarge.getContext('2d');
+          canvasLarge.height = viewportLarge.height;
+          canvasLarge.width = viewportLarge.width;
+          
+          ctxLarge.fillStyle = '#ffffff';
+          ctxLarge.fillRect(0, 0, canvasLarge.width, canvasLarge.height);
+          await page.render({canvasContext: ctxLarge, viewport: viewportLarge}).promise;
+
+          const imgLarge = document.createElement('img');
+          imgLarge.className = 'large-thumb';
+          imgLarge.src = canvasLarge.toDataURL('image/jpeg', 0.8);
+
+          // Clear canvases to avoid reaching the browser context limit
+          canvasMini.width = 0; canvasMini.height = 0;
+          canvasLarge.width = 0; canvasLarge.height = 0;
+
+          let initialOrder = [];
+          for(let i=1; i<=numPages; i++) initialOrder.push(i);
+
+          return {
+            id: Date.now() + Math.random().toString(),
+            file: file,
+            name: file.name,
+            size: file.size,
+            pages: numPages,
+            selectedPage: 1, // visual index
+            pageOrder: initialOrder,
+            pdfDoc: pdfDoc,
+            arrayBuffer: arrayBuffer,
+            thumbSrc: thumbSrc,
+            cachedPages: { 1: imgLarge },
+            excludedPages: new Set()
+          };
+        } catch (err) {
+          console.error('Error reading PDF:', err);
+          return null;
+        }
+      };
+
+      const CONCURRENCY = 6;
+      let currentIndex = 0;
+      
+      const worker = async () => {
+        while (true) {
+          const idx = currentIndex++;
+          if (idx >= validFiles.length) break;
+          
+          const result = await processFile(validFiles[idx]);
+          parsedItems[idx] = result;
+          
+          processed++;
+          text.textContent = `Processing PDF ${processed} of ${validFiles.length}...`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      };
+
+      text.textContent = `Processing PDFs...`;
+      await new Promise(r => setTimeout(r, 0));
+
+      const workers = [];
+      for (let i = 0; i < CONCURRENCY; i++) {
+        workers.push(worker());
+      }
+      
+      await Promise.all(workers);
+
+      // Add successfully parsed items to files array
+      parsedItems.forEach(item => {
+        if(item) files.push(item);
+      });
+
+      overlay.style.display = 'none';
+
+      if(selectedIndex === -1 && files.length > 0) {
+        selectedIndex = 0;
+      }
+      renderList();
+      updateUI();
+      if(selectedIndex !== -1) updateLargePreview();
+    }
+
+    function renderList() {
+      fileListEl.innerHTML = '';
+      files.forEach((f, idx) => {
+        const li = document.createElement('li');
+        li.className = `file-item ${idx === selectedIndex ? 'selected' : ''}`;
+        li.dataset.index = idx;
+        
+        let sizeKb = (f.size / 1024).toFixed(1) + ' KB';
+        if (f.size > 1024 * 1024) sizeKb = (f.size / (1024 * 1024)).toFixed(1) + ' MB';
+
+        let excludedText = f.excludedPages.size > 0 ? ` <span style="color:var(--danger)">(${f.excludedPages.size} excluded)</span>` : '';
+
+        li.innerHTML = `
+          <div class="mini-thumb">
+            <img src="${f.thumbSrc}" alt="thumb">
+          </div>
+          <div class="item-info">
+            <div class="item-name">${f.name}</div>
+            <div class="item-meta">${f.pages} page${f.pages > 1 ? 's' : ''} • ${sizeKb}${excludedText}</div>
+          </div>
+          <button style="background:none; border:none; color:var(--danger); cursor:pointer; font-size:1.2rem; padding:0.5rem;" onclick="event.stopPropagation(); window.remove(${idx})" title="Remove">✕</button>
+        `;
+
+        li.addEventListener('click', () => {
+          selectedIndex = idx;
+          renderList();
+          updateLargePreview();
+        });
+
+        fileListEl.appendChild(li);
+      });
+
+      if (!sortable) {
+        sortable = new Sortable(fileListEl, {
+          animation: 150,
+          onEnd: (e) => {
+            const movedItem = files.splice(e.oldIndex, 1)[0];
+            files.splice(e.newIndex, 0, movedItem);
+            // fix selected index
+            if (selectedIndex === e.oldIndex) selectedIndex = e.newIndex;
+            else if (selectedIndex > e.oldIndex && selectedIndex <= e.newIndex) selectedIndex--;
+            else if (selectedIndex < e.oldIndex && selectedIndex >= e.newIndex) selectedIndex++;
+            renderList();
+          }
+        });
+      }
+    }
+
+    async function getCachedOrRenderPage(f, pageNum) {
+      if (f.cachedPages[pageNum]) return f.cachedPages[pageNum];
+      
+      f.renderingPromises = f.renderingPromises || {};
+      if (f.renderingPromises[pageNum]) {
+        return await f.renderingPromises[pageNum];
+      }
+
+      const renderPromise = (async () => {
+        try {
+          const page = await f.pdfDoc.getPage(pageNum);
+          const viewport = page.getViewport({scale: 2.0});
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({canvasContext: ctx, viewport: viewport}).promise;
+          
+          const img = document.createElement('img');
+          img.className = 'large-thumb';
+          img.src = canvas.toDataURL('image/jpeg', 0.8);
+          // Allow garbage collector to clean up the canvas context
+          canvas.width = 0;
+          canvas.height = 0;
+
+          f.cachedPages[pageNum] = img;
+          return img;
+        } catch (err) {
+          console.error('Error rendering page:', err);
+          throw err;
+        } finally {
+          delete f.renderingPromises[pageNum];
+        }
+      })();
+
+      f.renderingPromises[pageNum] = renderPromise;
+      return renderPromise;
+    }
+
+
+    async function updateLargePreview() {
+      if (selectedIndex < 0 || selectedIndex >= files.length) {
+        pageSidebarEl.style.display = 'none';
+        previewContainer.innerHTML = `
+          <p style="color:var(--text-dim); font-size:1.4rem; text-align:center; margin:4rem 1rem;">
+            Select a PDF from the left<br>to see a large preview here
+          </p>`;
+        return;
+      }
+
+      const f = files[selectedIndex];
+
+      pageSidebarEl.style.display = 'flex';
+      if (window.lastRenderedSidebarFileId !== f.id) {
+         renderSidebar(f);
+         window.lastRenderedSidebarFileId = f.id;
+      }
+      updateSidebarActive(f.selectedPage);
+
+      const visualPage = f.selectedPage;
+      const origPage = f.pageOrder[visualPage - 1];
+
+      const isExcluded = f.excludedPages.has(origPage);
+      const actionText = isExcluded ? 'Restore Page' : 'Exclude Page';
+
+      const renderControlHTML = () => `
+          <div class="large-thumb-wrapper ${isExcluded ? 'excluded-page' : ''}">
+          </div>
+          <div class="page-nav-large">
+            <button onclick="window.setPage(${selectedIndex}, ${visualPage - 1})" ${visualPage <= 1 ? 'disabled' : ''}>◀ Prev</button>
+            <span>Page ${visualPage} of ${f.pages}</span>
+            <button onclick="window.setPage(${selectedIndex}, ${visualPage + 1})" ${visualPage >= f.pages ? 'disabled' : ''}>Next ▶</button>
+            <button class="primary ${isExcluded ? 'clear' : ''}" style="margin-left:auto; padding:0.4rem 1rem; font-size:0.95rem; min-width:auto;" onclick="window.toggleExclude(${selectedIndex}, ${origPage})">${actionText}</button>
+          </div>
+      `;
+
+      if (f.cachedPages[origPage]) {
+        previewContainer.innerHTML = renderControlHTML();
+        previewContainer.querySelector('.large-thumb-wrapper').appendChild(f.cachedPages[origPage]);
+      } else {
+        previewContainer.innerHTML = '<div style="color:var(--text-dim);">Loading preview...</div>';
+        try {
+          const img = await getCachedOrRenderPage(f, origPage);
+          if (files[selectedIndex] === f && f.selectedPage === visualPage) {
+            previewContainer.innerHTML = renderControlHTML();
+            previewContainer.querySelector('.large-thumb-wrapper').appendChild(img);
+          }
+        } catch (err) {
+          if (files[selectedIndex] === f && f.selectedPage === visualPage) {
+            previewContainer.innerHTML = '<div style="color:var(--danger);">Error loading preview</div>';
+          }
+        }
+      }
+
+      // Preload next and prev in visual order
+      if (visualPage + 1 <= f.pages) getCachedOrRenderPage(f, f.pageOrder[visualPage]).catch(()=>{});
+      if (visualPage + 2 <= f.pages) getCachedOrRenderPage(f, f.pageOrder[visualPage + 1]).catch(()=>{});
+      if (visualPage - 1 >= 1) getCachedOrRenderPage(f, f.pageOrder[visualPage - 2]).catch(()=>{});
+    }
+
+    function renderSidebar(f) {
+      pageSidebarEl.innerHTML = '';
+      if (sidebarSortable) sidebarSortable.destroy();
+
+      f.pageOrder.forEach((origPage, index) => {
+        const visualPage = index + 1;
+        const wrapper = document.createElement('div');
+        wrapper.className = `sidebar-thumb-wrapper ${f.excludedPages.has(origPage) ? 'excluded-thumb' : ''}`;
+        wrapper.dataset.origPage = origPage;
+        
+        const img = document.createElement('img');
+        if (f.miniatures && f.miniatures[origPage]) {
+          img.src = f.miniatures[origPage];
+        } else {
+          miniatureQueue.push({ f, origPage, imgEl: img });
+        }
+        
+        const numberDiv = document.createElement('div');
+        numberDiv.className = 'sidebar-page-number';
+        numberDiv.textContent = visualPage;
+
+        wrapper.appendChild(img);
+        wrapper.appendChild(numberDiv);
+        wrapper.onclick = () => window.setPage(selectedIndex, visualPage);
+        pageSidebarEl.appendChild(wrapper);
+      });
+      processMiniatureQueue().catch(()=>{});
+
+      sidebarSortable = new Sortable(pageSidebarEl, {
+        animation: 150,
+        onEnd: (e) => {
+          const movedItem = f.pageOrder.splice(e.oldIndex, 1)[0];
+          f.pageOrder.splice(e.newIndex, 0, movedItem);
+          
+          if (f.selectedPage - 1 === e.oldIndex) {
+            f.selectedPage = e.newIndex + 1;
+          } else if (f.selectedPage - 1 > e.oldIndex && f.selectedPage - 1 <= e.newIndex) {
+            f.selectedPage--;
+          } else if (f.selectedPage - 1 < e.oldIndex && f.selectedPage - 1 >= e.newIndex) {
+            f.selectedPage++;
+          }
+          
+          window.lastRenderedSidebarFileId = null; // force re-render sidebar
+          updateLargePreview();
+        }
+      });
+    }
+
+    function updateSidebarActive(visualPage) {
+       const wrappers = pageSidebarEl.querySelectorAll('.sidebar-thumb-wrapper');
+       wrappers.forEach((w, i) => {
+          if (i === visualPage - 1) w.classList.add('active');
+          else w.classList.remove('active');
+          
+          const f = files[selectedIndex];
+          if (f && f.excludedPages.has(parseInt(w.dataset.origPage))) w.classList.add('excluded-thumb');
+          else w.classList.remove('excluded-thumb');
+          
+          // Force visual update on the badge too!
+          const numberDiv = w.querySelector('.sidebar-page-number');
+          if (numberDiv) numberDiv.textContent = (i + 1).toString();
+       });
+    }
+
+    window.toggleExclude = function (i, origPage) {
+      if (i >= 0 && i < files.length) {
+        const f = files[i];
+        if (f.excludedPages.has(origPage)) {
+          f.excludedPages.delete(origPage);
+        } else {
+          f.excludedPages.add(origPage);
+        }
+        renderList();
+        updateSidebarActive(f.selectedPage);
+        updateLargePreview();
+      }
+    };
+
+    window.setPage = function (i, visualPage) {
+      if (i >= 0 && i < files.length) {
+        if (visualPage >= 1 && visualPage <= files[i].pages) {
+          files[i].selectedPage = visualPage;
+          if (selectedIndex === i) {
+            updateLargePreview();
+          }
+        }
+      }
+    };
+
+    window.remove = function (i) {
+      files.splice(i, 1);
+      if (selectedIndex === i) {
+        selectedIndex = files.length > 0 ? 0 : -1;
+      } else if (selectedIndex > i) {
+        selectedIndex--;
+      }
+      renderList();
+      updateUI();
+      updateLargePreview();
+    };
+
+    function updateUI() {
+      const hasFiles = files.length > 0;
+      mergeBtn.disabled = !hasFiles || isMerging;
+      clearBtn.disabled = !hasFiles || isMerging;
+      statusEl.textContent = hasFiles ? `${files.length} file${files.length > 1 ? 's' : ''} added` : 'No files added yet';
+      
+      if (!hasFiles) {
+        previewContainer.innerHTML = `
+          <p style="color:var(--text-dim); font-size:1.4rem; text-align:center; margin:4rem 1rem;">
+            Select a PDF from the left<br>to see a large preview here
+          </p>`;
+      }
+    }
+
+    clearBtn.onclick = () => {
+      files = [];
+      selectedIndex = -1;
+      renderList();
+      updateUI();
+      updateLargePreview();
+    };
+
+    mergeBtn.onclick = async () => {
+      if (files.length === 0) return;
+      isMerging = true;
+      updateUI();
+      statusEl.textContent = 'Merging... please wait';
+
+      // Yield main thread to allow the UI "Merging..." text render 
+      await new Promise(r => setTimeout(r, 50)); 
+
+      try {
+        const { PDFDocument } = PDFLib;
+        const mergedPdf = await PDFDocument.create();
+
+        for (let i = 0; i < files.length; i++) {
+          const f = files[i];
+          statusEl.textContent = `Merging file ${i + 1} of ${files.length}...`;
+          await new Promise(r => setTimeout(r, 0));
+
+          // Always read a pristine ArrayBuffer from the original File object
+          // because pdf.js worker may have transferred (detached) earlier buffers.
+          const pristineBuffer = await f.file.arrayBuffer();
+          const pdf = await PDFDocument.load(pristineBuffer);
+
+          const indicesToCopy = [];
+          for (let visualIndex = 0; visualIndex < f.pages; visualIndex++) {
+             const origPage = f.pageOrder[visualIndex];
+             if (!f.excludedPages.has(origPage)) {
+                 indicesToCopy.push(origPage - 1);
+             }
+          }
+
+          if (indicesToCopy.length > 0) {
+            const copiedPages = await mergedPdf.copyPages(pdf, indicesToCopy);
+            copiedPages.forEach(page => {
+              mergedPdf.addPage(page);
+            });
+          }
+        }
+
+        statusEl.textContent = `Generating PDF file...`;
+        await new Promise(r => setTimeout(r, 0));
+
+        const pdfBytes = await mergedPdf.save();
+        const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'merged.pdf';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        
+        statusEl.textContent = 'Merge successful!';
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = 'Error during merge!';
+      } finally {
+        isMerging = false;
+        updateUI();
+      }
+    };
+
+    updateUI();
+  </script>
+</body>
+
+</html>
